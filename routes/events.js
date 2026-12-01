@@ -8,6 +8,7 @@ const { successResponse, errorResponse } = require('../utils/helpers');
 const { triggerAutoContentBroadcast, sendEventWinnersEmail, sendEventWinnerCongratsEmail } = require('../services/email');
 const { auditLog } = require('../middleware/audit');
 const { isUuid, loadEventItems, parseItemsInput } = require('../utils/games');
+const { formatPrizePool } = require('../utils/prizeFormat');
 
 // ============================================
 // GET UPCOMING EVENTS
@@ -573,7 +574,14 @@ router.get('/winners/recent', async (req, res) => {
     }
 
     const enriched = await enrichWinnersWithGames(data || []);
-    return successResponse(res, { winners: enriched }, 'Event winners retrieved');
+    const eventIds = [...new Set(enriched.map(w => w.event_id).filter(Boolean))];
+    const evTitleMap = {};
+    if (eventIds.length > 0) {
+      const { data: evs } = await supabase.from('events').select('id, title').in('id', eventIds);
+      (evs || []).forEach(e => { evTitleMap[e.id] = e.title; });
+    }
+    const withTitles = enriched.map(w => ({ ...w, event_title: evTitleMap[w.event_id] || null }));
+    return successResponse(res, { winners: withTitles }, 'Event winners retrieved');
   } catch (error) {
     console.error('Recent winners fetch error:', error);
     return errorResponse(res, 'Failed to fetch event winners', 500, error);
@@ -617,7 +625,14 @@ router.get('/:id/winners', async (req, res) => {
     }
 
     const enriched = await enrichWinnersWithGames(data || []);
-    return successResponse(res, { winners: enriched }, 'Event winners retrieved');
+    const eventIds = [...new Set(enriched.map(w => w.event_id).filter(Boolean))];
+    const evTitleMap = {};
+    if (eventIds.length > 0) {
+      const { data: evs } = await supabase.from('events').select('id, title').in('id', eventIds);
+      (evs || []).forEach(e => { evTitleMap[e.id] = e.title; });
+    }
+    const withTitles = enriched.map(w => ({ ...w, event_title: evTitleMap[w.event_id] || null }));
+    return successResponse(res, { winners: withTitles }, 'Event winners retrieved');
   } catch (error) {
     console.error('Event winners fetch error:', error);
     return errorResponse(res, 'Failed to fetch event winners', 500, error);
@@ -671,7 +686,7 @@ router.post('/:id/winners', authenticate, requireAdmin, async (req, res) => {
       in_game_username: resolvedGamertag,
       winner_email: resolvedEmail,
       placement: (placement && String(placement).trim()) || '1st Place',
-      prize: prize ? String(prize).trim() : null,
+      prize: prize ? formatPrizePool(String(prize).trim()) : null,
       note: note ? String(note).trim() : null,
       created_by: req.userId || null
     };
