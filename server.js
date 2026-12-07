@@ -83,6 +83,8 @@ if (sentry.isEnabled) {
 
 // CORS configuration (MUST be first before redirects & security headers so preflights succeed)
 const allowedOrigins = [
+  'https://nacos.tau.edu.ng',
+  'https://www.nacos.tau.edu.ng',
   'https://nacosportal.vercel.app',
   'https://nacos-tau-portal.netlify.app',
   'https://nacos-tau-chapter.netlify.app', // Legacy URL (if still in use)

@@ -1665,6 +1665,43 @@ async function sendEventWinnerCongratsEmail({ event, winner }) {
     }
 }
 
+// ============================================
+// SEND STUDENT LOGIN OTP EMAIL
+// ============================================
+async function sendLoginOtpEmail({ email, name = 'Student', otp }) {
+    try {
+        if (!email || !otp) return { success: false, error: 'Email and OTP code are required' };
+        const safeName = escEmail(name || 'Student');
+        const safeOtp = escEmail(String(otp).trim());
+        const otpBoxHtml = `
+            <div style="background:#f0fdf4;border:2px dashed #157a09;border-radius:12px;padding:22px 16px;margin:20px 0;text-align:center;">
+                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:#166534;margin-bottom:8px;">Your One-Time Login Code</div>
+                <div style="font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:800;letter-spacing:10px;color:#0f172a;padding-left:10px;">${safeOtp}</div>
+                <div style="font-size:12px;color:#64748b;margin-top:10px;">Enter this code on the NACOS TAU login page to sign in without a password.</div>
+            </div>
+        `;
+        const html = renderBaseLayout({
+            headerBadge: 'Passwordless Sign-In',
+            headerTitle: 'Your NACOS Login Code',
+            headerSubtitle: 'One-time verification code for your student account',
+            contentTitle: `Hi ${safeName},`,
+            bodyText: 'Use the one-time code below to sign in to your NACOS TAU Student Portal. This code expires shortly and can only be used once.',
+            extraHtml: otpBoxHtml,
+            noticeText: 'If you did not request this login code, you can safely ignore this email. Never share this code with anyone.'
+        });
+        const text = `Hi ${name || 'Student'},\n\nYour NACOS TAU one-time login code is: ${otp}\n\nEnter this code on the Student Login page to sign in. Never share this code with anyone.\n\nIf you did not request this, you can safely ignore this email.`;
+        return await sendEmail({
+            to: email,
+            subject: `${otp} is your NACOS TAU login code`,
+            html,
+            text
+        });
+    } catch (err) {
+        console.error('[sendLoginOtpEmail] Error:', err);
+        return { success: false, error: err.message };
+    }
+}
+
 // EXPORT
 // ============================================
 module.exports = {
@@ -1686,5 +1723,6 @@ module.exports = {
     sendProfileUpdateReminderEmail,
     checkAndSendProfileReminders,
     sendEventWinnersEmail,
-    sendEventWinnerCongratsEmail
+    sendEventWinnerCongratsEmail,
+    sendLoginOtpEmail
 };

@@ -5,7 +5,7 @@ const { supabase, createAuthClient } = require('../config/supabase');
 const { authenticate, requireAdmin, extractToken, invalidateAuthCache } = require('../middleware/auth');
 const { instances: { authLimiter } } = require('../middleware/rateLimitInstances');
 const { auditLog } = require('../middleware/audit');
-const { sendWelcomeEmail, sendNewStudentAdminNotification } = require('../services/email');
+const { sendWelcomeEmail, sendNewStudentAdminNotification, sendLoginOtpEmail } = require('../services/email');
 const { validateEmail, validatePassword, validateMatricNo } = require('../utils/validators');
 const { isAdminEmailAllowed, getAdminEmails, successResponse, errorResponse } = require('../utils/helpers');
 const { authValidationChains, validate } = require('../middleware/validation');
@@ -715,6 +715,66 @@ router.post('/logout', authenticate, async (req, res) => {
   } catch (error) {
     console.error('Logout error:', error);
     return errorResponse(res, 'Logout failed. Please try again.', 500, error);
+  }
+});
+
+// ============================================
+// REQUEST EMAIL LOGIN OTP (Passwordless Sign-In)
+// ============================================
+router.post('/otp/request', authLimiter, async (req, res) => {
+  try {
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!rawEmail || !validateEmail(rawEmail)) {
+      return errorResponse(res, 'Please enter a valid TAU student email address (@st.tau.edu.ng or @tau.edu.ng).', 400);
+    }
+    if (!/^[a-zA-Z0-9._%+-]+@(st\.)?tau\.edu\.ng$/i.test(rawEmail)) {
+      return errorResponse(res, 'Please use your official @st.tau.edu.ng or @tau.edu.ng student email address.', 400);
+    }
+
+    // Verify the student account already exists so generateLink never auto-creates unregistered users
+    const { data: student, error: stErr } = await supabase
+      .from('students')
+      .select('id, user_id, name, first_name, last_name, email, status')
+      .ilike('email', rawEmail)
+      .maybeSingle();
+    if (stErr) throw stErr;
+
+    if (!student || !student.user_id) {
+      return errorResponse(res, 'No NACOS account found for this email. Please sign up first.', 404);
+    }
+
+    const studentEmail = (student.email || rawEmail).trim().toLowerCase();
+    const studentName = student.name || `${student.first_name || ''} ${student.last_name || ''}`.trim() || 'Student';
+
+    // Generate a real Supabase Auth OTP without sending Supabase's default email
+    const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
+      type: 'magiclink',
+      email: studentEmail
+    });
+
+    const otpCode = linkData?.properties?.email_otp;
+    if (linkErr || !otpCode) {
+      console.error('[otp/request] generateLink error:', linkErr);
+      return errorResponse(res, 'Could not generate a login code right now. Please try again or use your password.', 500);
+    }
+
+    const mailRes = await sendLoginOtpEmail({ email: studentEmail, name: studentName, otp: otpCode });
+    if (!mailRes || mailRes.success === false) {
+      console.error('[otp/request] sendLoginOtpEmail failed:', mailRes?.error);
+      return errorResponse(res, 'Could not deliver the login code email right now. Please try again shortly.', 502);
+    }
+
+    await auditLog({
+      action: 'login_otp_requested',
+      userId: student.user_id,
+      details: { email_domain: studentEmail.split("@")[1] || "unknown" },
+      ip: req.ip
+    });
+
+    return successResponse(res, { sent: true }, 'A 6-digit login code has been sent to your email.');
+  } catch (error) {
+    console.error('Login OTP request error:', error);
+    return errorResponse(res, 'Failed to send login code. Please try again.', 500, error);
   }
 });
 
