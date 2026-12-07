@@ -771,7 +771,7 @@ router.post('/otp/request', authLimiter, async (req, res) => {
       ip: req.ip
     });
 
-    return successResponse(res, { sent: true }, 'A 6-digit login code has been sent to your email.');
+    return successResponse(res, { sent: true }, 'A one-time login code has been sent to your email.');
   } catch (error) {
     console.error('Login OTP request error:', error);
     return errorResponse(res, 'Failed to send login code. Please try again.', 500, error);
